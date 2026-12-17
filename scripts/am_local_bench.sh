@@ -42,6 +42,7 @@ up)
   docker run -d --name "$BENCH" --network "$NET" --entrypoint sleep "$IMAGE" infinity >/dev/null
   until [ "$(docker inspect -f '{{.State.Health.Status}}' "$DB")" = healthy ]; do sleep 3; done
   echo "image: $IMAGE $(docker inspect -f '{{.Id}}' "$IMAGE")"
+  echo "commit under test: $(git -C "$APP" rev-parse HEAD)$(git -C "$APP" status --short | grep -q . && echo ' (+ uncommitted changes)')"
   copy_app
   in_bench sh -e <<EOS
 bench set-config -g redis_cache redis://redis-cache:6379
@@ -65,6 +66,7 @@ sync)
   ;;
 test)
   shift
+  echo "commit under test: $(git -C "$APP" rev-parse HEAD)"
   in_bench bench --site $SITE run-tests --app audit_management "$@"
   ;;
 noerpnext)
