@@ -62,3 +62,25 @@ pyproject `[tool.bench.frappe-dependencies]`: unchanged. It only supports frappe
 | F5 commit in logs, r4 re-run | bc6eb9b | r4 `v16.62.0-r4`: install + migrate ok; 20 ran / 13 passed / 7 errors (same 7) |
 F5 logs: `~/am-logs/am-audit-fix-r4-{up,test,noerpnext}.log`; line "commit under test: bc6eb9b..." is inside the logs. The only later commit changes progress.md.
 F4: no code (Director accepted Frappe's auto-install behaviour).
+
+# progress: am-followup (STEPS 1.2)
+
+## Done
+- `follow_up_audit.py` `validate()` rewritten. Director's four defects all verified in the JSON:
+  1. Real DocType is `Audit Finding`, not `Audit Findings` (confirmed; the code raised `DocType Audit Findings not found`).
+  2. Neither `Audit Finding` nor `CAPA` has `follow_up_audit` (confirmed). Real chain: `Follow-Up Audit.capa` -> `CAPA.reference_finding` -> `Audit Finding`.
+  3. `CAPA.status` is `Open|In Progress|Pending Verification|Closed`; no "Overdue" (confirmed). A real field exists instead: `CAPA.is_overdue` (set in CAPA.validate), now used.
+  4. `all([])` made an empty follow-up Resolved (confirmed).
+- Note: the DocType name is `Follow-Up Audit` (hyphen), not "Follow Up Audit".
+- Status rules: no CAPA -> `Not Started`; CAPA Closed and its finding Closed -> `Resolved`; CAPA Open or overdue -> `Unresolved`; anything else (In Progress, Pending Verification, closed CAPA with open finding) -> `In Progress`.
+- Zero-item rule chosen: nothing linked is `Not Started` (an existing status option). Reason: no work exists, so nothing can be "resolved"; it needs no schema change.
+- Tests: 8 real tests in `test_follow_up_audit.py` (the old dummy is kept untouched).
+- Full suite on r3: 28 ran, 21 pass, 7 errors = the same 7 upstream errors (was 20 ran / 13 pass / 7).
+
+## Deviations
+- Test module sets `IGNORE_TEST_RECORD_DEPENDENCIES` (Audit Engagement, CAPA, User): without it Frappe's generated dependency records fail on ERPNext's `Payment Gateway`.
+- Tests roll back in cleanup because `Audit Plan` has a fixed name (`audit_title-`), so a second insert would collide.
+
+## Open questions
+- "Several open items": a follow-up links one CAPA, and a CAPA one finding, so the most it can see is two items (CAPA + finding). "Several" CAPAs/findings per follow-up would need a child table or reverse link field: a schema change, not done. Owner decision needed if wanted.
+- Not verified: browser path by hand; the `.js` client script is a stub (its doctype name `FollowUpAudit` is also wrong, left alone: not in the brief).
