@@ -69,6 +69,7 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
         self.assertEqual(follow_up.status, "Unresolved")
 
         self.close_capa(capa)
+        capa.submit()
         follow_up.reload()
         follow_up.save()
         self.assertEqual(follow_up.status, "Resolved")
@@ -79,6 +80,7 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
     def test_zero_open_items_is_resolved(self):
         capa = self.make_capa()
         self.close_capa(capa)
+        capa.submit()
         self.assertEqual(frappe.db.get_value("Audit Finding", self.finding.name, "status"), "Closed")
         self.assertEqual(self.follow_up_status(capa), "Resolved")
 
@@ -87,6 +89,19 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
         self.close_capa(capa)
         # CAPA closed, finding reopened by hand: exactly one open item is left.
         frappe.db.set_value("Audit Finding", self.finding.name, "status", "Under Review")
+        self.assertEqual(self.follow_up_status(capa), "In Progress")
+
+    def test_closed_draft_capa_is_not_resolved(self):
+        capa = self.make_capa()
+        self.close_capa(capa)
+        self.assertEqual(capa.docstatus, 0)
+        self.assertEqual(self.follow_up_status(capa), "In Progress")
+
+    def test_cancelled_capa_is_not_resolved(self):
+        capa = self.make_capa()
+        self.close_capa(capa)
+        capa.submit()
+        capa.cancel()
         self.assertEqual(self.follow_up_status(capa), "In Progress")
 
     def test_several_open_items_is_unresolved(self):

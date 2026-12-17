@@ -10,12 +10,13 @@ class FollowUpAudit(Document):
         if not self.capa:
             return "Not Started"
 
-        capa = frappe.db.get_value("CAPA", self.capa, ["status", "is_overdue", "reference_finding"], as_dict=True)
+        capa = frappe.db.get_value("CAPA", self.capa, ["status", "is_overdue", "reference_finding", "docstatus"], as_dict=True)
         finding_status = frappe.db.get_value("Audit Finding", capa.reference_finding, "status")
 
-        if capa.status == "Closed" and finding_status == "Closed":
+        # Only a submitted CAPA counts: a draft (0) or cancelled (2) CAPA is not a committed record, so it cannot resolve anything.
+        if capa.docstatus == 1 and capa.status == "Closed" and finding_status == "Closed":
             return "Resolved"
         if capa.status == "Open" or capa.is_overdue:
             return "Unresolved"
-        # In Progress, Pending Verification, or a closed CAPA whose finding is still open.
+        # In Progress, Pending Verification, or a closed CAPA that is unsubmitted or whose finding is still open.
         return "In Progress"
