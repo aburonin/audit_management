@@ -1,0 +1,77 @@
+#!/usr/bin/env bash
+# Local throw-away bench for audit_management (this repo has no CI; "green" = this run).
+# Takes the image tag, so one script serves r3 (production) and r4 (upgrade target).
+# Every resource is named am-*; nothing is published on a host port.
+#
+#   scripts/am_local_bench.sh up IMAGE_TAG   # create containers, site am.localhost, install erpnext + audit_management
+#   scripts/am_local_bench.sh sync           # copy the current working tree in, migrate
+#   scripts/am_local_bench.sh test [ARGS...] # bench run-tests --app audit_management
+#   scripts/am_local_bench.sh noerpnext      # negative check: install the app on a site without ERPNext
+#   scripts/am_local_bench.sh down           # remove every am-* resource
+set -euo pipefail
+P=am
+NET=$P-net DB=$P-mariadb RC=$P-redis-cache RQ=$P-redis-queue BENCH=$P-bench SITE=am.localhost
+PW=${AM_DB_PASSWORD:-am-root-pw}
+APP=$(cd "$(dirname "$0")/.." && pwd)
+in_bench() { docker exec -i -u bench -w /home/bench/frappe-bench "$BENCH" "$@"; }
+
+copy_app() {  # copies the working tree (without .git) and makes it a fresh one-commit git repo for bench get-app
+  docker exec -u root "$BENCH" rm -rf /home/bench/src-audit_management
+  docker cp "$APP/." "$BENCH:/home/bench/src-audit_management"
+  docker exec -u root "$BENCH" sh -c 'cd /home/bench/src-audit_management && rm -rf .git && chown -R bench:bench .'
+  in_bench sh -e -c 'cd /home/bench/src-audit_management && git init -q && git add -A &&
+    git -c user.name=am -c user.email=am@localhost commit -q -m am-bench'
+}
+
+case "${1:-}" in
+up)
+  IMAGE=new-corp-erpnext-ci:${2:?image tag, e.g. v16.54.0-r3}
+  docker network create "$NET" >/dev/null
+  docker run -d --name "$DB" --network "$NET" --network-alias mariadb -e MARIADB_ROOT_PASSWORD="$PW" \
+    --health-cmd="healthcheck.sh --connect --innodb_initialized" --health-interval=5s --health-retries=60 \
+    mariadb:11.8 --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci \
+    --innodb-snapshot-isolation=OFF >/dev/null
+  docker run -d --name "$RC" --network "$NET" --network-alias redis-cache redis:7.2 >/dev/null
+  docker run -d --name "$RQ" --network "$NET" --network-alias redis-queue redis:7.2 >/dev/null
+  docker run -d --name "$BENCH" --network "$NET" --entrypoint sleep "$IMAGE" infinity >/dev/null
+  until [ "$(docker inspect -f '{{.State.Health.Status}}' "$DB")" = healthy ]; do sleep 3; done
+  echo "image: $IMAGE $(docker inspect -f '{{.Id}}' "$IMAGE")"
+  copy_app
+  in_bench sh -e <<EOS
+bench set-config -g redis_cache redis://redis-cache:6379
+bench set-config -g redis_queue redis://redis-queue:6379
+bench set-config -g redis_socketio redis://redis-queue:6379
+bench get-app --skip-assets audit_management /home/bench/src-audit_management
+bench new-site $SITE --db-host mariadb --db-root-password $PW --admin-password admin
+for app in erpnext audit_management; do
+  bench --site $SITE install-app "\$app"
+done
+bench --site $SITE migrate
+bench --site $SITE set-config allow_tests true
+bench version
+EOS
+  ;;
+sync)
+  docker exec -u root "$BENCH" sh -c 'rm -rf /home/bench/frappe-bench/apps/audit_management/audit_management'
+  docker cp "$APP/audit_management" "$BENCH:/home/bench/frappe-bench/apps/audit_management/audit_management"
+  docker exec -u root "$BENCH" chown -R bench:bench /home/bench/frappe-bench/apps/audit_management
+  in_bench bench --site $SITE migrate
+  ;;
+test)
+  shift
+  in_bench bench --site $SITE run-tests --app audit_management "$@"
+  ;;
+noerpnext)
+  # Expected: install-app fails with a readable error. Exit status of install-app is printed, not hidden.
+  in_bench bench new-site am-noerp.localhost --db-host mariadb --db-root-password "$PW" --admin-password admin
+  rc=0
+  in_bench bench --site am-noerp.localhost install-app audit_management || rc=$?
+  echo "install-app audit_management without ERPNext: exit status $rc"
+  in_bench bench --site am-noerp.localhost list-apps
+  ;;
+down)
+  docker rm -f -v "$BENCH" "$RQ" "$RC" "$DB" >/dev/null 2>&1 || true
+  docker network rm "$NET" >/dev/null 2>&1 || true
+  ;;
+*) sed -n 2,10p "$0"; exit 2 ;;
+esac
