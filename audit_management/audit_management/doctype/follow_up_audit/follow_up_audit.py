@@ -5,7 +5,7 @@ class FollowUpAudit(Document):
     def validate(self):
         self.status = self.get_status_from_linked_records()
 
-    def get_status_from_linked_records(self):
+    def get_status_from_linked_records(self) -> str:
         # Nothing linked is "Not Started", never "Resolved": there is no work to have closed.
         if not self.capa:
             return "Not Started"
