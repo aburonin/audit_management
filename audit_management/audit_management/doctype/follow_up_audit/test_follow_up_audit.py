@@ -6,6 +6,9 @@ import unittest
 from frappe.tests import IntegrationTestCase
 from frappe.utils import add_days, today
 
+# The tests build their own records; the generated dependency records pull in unrelated ERPNext data.
+IGNORE_TEST_RECORD_DEPENDENCIES = ["Audit Engagement", "CAPA", "User"]
+
 class TestFollowUpAudit(unittest.TestCase):
     def test_dummy(self):
         self.assertTrue(True)
@@ -13,6 +16,8 @@ class TestFollowUpAudit(unittest.TestCase):
 
 class TestFollowUpAuditStatus(IntegrationTestCase):
     def setUp(self):
+        # The Audit Plan name is a fixed string, so each test must undo its records.
+        self.addCleanup(frappe.db.rollback)
         plan = frappe.get_doc({"doctype": "Audit Plan", "audit_title": "FUA plan"}).insert()
         self.engagement = frappe.get_doc(
             {"doctype": "Audit Engagement", "audit_plan": plan.name, "engagement_title": "FUA engagement"}
@@ -48,7 +53,7 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
     def follow_up_status(self, capa=None):
         follow_up = frappe.get_doc(
             {
-                "doctype": "Follow Up Audit",
+                "doctype": "Follow-Up Audit",
                 "title": "FUA follow-up",
                 "audit_engagement": self.engagement.name,
                 "capa": capa.name if capa else None,
@@ -59,7 +64,7 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
     def test_follow_up_can_be_saved_and_closed_end_to_end(self):
         capa = self.make_capa()
         follow_up = frappe.get_doc(
-            {"doctype": "Follow Up Audit", "title": "FUA follow-up", "audit_engagement": self.engagement.name, "capa": capa.name}
+            {"doctype": "Follow-Up Audit", "title": "FUA follow-up", "audit_engagement": self.engagement.name, "capa": capa.name}
         ).insert()
         self.assertEqual(follow_up.status, "Unresolved")
 
