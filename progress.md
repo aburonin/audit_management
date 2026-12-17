@@ -52,3 +52,13 @@ pyproject `[tool.bench.frappe-dependencies]`: unchanged. It only supports frappe
 
 ## Not verified
 - Browser/UI behaviour, any test beyond the app's own suite, whether the app's doctypes with ERPNext links are broken on a no-ERPNext site.
+
+## Audit fixes (audit of e436dcc)
+| Finding | Commit | Result |
+|---|---|---|
+| F1 causes of 7 failing tests, F2 dummies/unrun test | 0f962a3 | progress.md corrected (above) |
+| F3 `noerpnext` asserts real behaviour | 3543a7b | (a) erpnext pulled in, both installed: PASS; (b) no erpnext in apps.txt: exit non-zero, names erpnext, app not installed: PASS (`~/am-logs/am-audit-fix-r4-noerpnext.log`) |
+| F6 disk check | 0dc581f | `up` refuses under 8 GB free in /var/lib/docker (20 GB free at run time) |
+| F5 commit in logs, r4 re-run | bc6eb9b | r4 `v16.62.0-r4`: install + migrate ok; 20 ran / 13 passed / 7 errors (same 7) |
+F5 logs: `~/am-logs/am-audit-fix-r4-{up,test,noerpnext}.log`; line "commit under test: bc6eb9b..." is inside the logs. The only later commit changes progress.md.
+F4: no code (Director accepted Frappe's auto-install behaviour).
