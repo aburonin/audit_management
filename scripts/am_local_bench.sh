@@ -6,7 +6,7 @@
 #   scripts/am_local_bench.sh up IMAGE_TAG   # create containers, site am.localhost, install erpnext + audit_management
 #   scripts/am_local_bench.sh sync           # copy the current working tree in, migrate
 #   scripts/am_local_bench.sh test [ARGS...] # bench run-tests --app audit_management
-#   scripts/am_local_bench.sh noerpnext      # negative check: install the app on a site without ERPNext
+#   scripts/am_local_bench.sh noerpnext      # assert required_apps behaviour (with and without erpnext in the bench); fails loudly
 #   scripts/am_local_bench.sh down           # remove every am-* resource
 set -euo pipefail
 P=am
@@ -62,12 +62,31 @@ test)
   in_bench bench --site $SITE run-tests --app audit_management "$@"
   ;;
 noerpnext)
-  # Expected: install-app fails with a readable error. Exit status of install-app is printed, not hidden.
+  # Asserts today's behaviour of required_apps = ["erpnext"]; exits non-zero if either part does not hold.
+  # (a) bench WITH erpnext: installing on a Frappe-only site pulls erpnext in; both end up installed.
   in_bench bench new-site am-noerp.localhost --db-host mariadb --db-root-password "$PW" --admin-password admin
+  in_bench bench --site am-noerp.localhost install-app audit_management
+  apps=$(in_bench bench --site am-noerp.localhost list-apps)
+  echo "$apps"
+  echo "$apps" | grep -q '^erpnext ' || { echo "FAIL (a): erpnext not installed"; exit 1; }
+  echo "$apps" | grep -q '^audit_management ' || { echo "FAIL (a): audit_management not installed"; exit 1; }
+  echo "PASS (a): erpnext pulled in, both installed"
+  # (b) bench WITHOUT erpnext in apps.txt: install must fail, name erpnext, leave the app uninstalled.
+  # apps.txt is restored even if a step fails.
+  in_bench cp sites/apps.txt sites/apps.txt.am-bak
+  trap 'in_bench mv sites/apps.txt.am-bak sites/apps.txt' EXIT
+  in_bench sh -e -c 'grep -vx erpnext sites/apps.txt.am-bak > sites/apps.txt'
+  in_bench bench new-site am-noapp.localhost --db-host mariadb --db-root-password "$PW" --admin-password admin
   rc=0
-  in_bench bench --site am-noerp.localhost install-app audit_management || rc=$?
-  echo "install-app audit_management without ERPNext: exit status $rc"
-  in_bench bench --site am-noerp.localhost list-apps
+  out=$(in_bench bench --site am-noapp.localhost install-app audit_management 2>&1) || rc=$?
+  echo "$out" | tail -n 5
+  echo "install-app exit status: $rc"
+  [ "$rc" -ne 0 ] || { echo "FAIL (b): install exited 0 without erpnext in apps.txt"; exit 1; }
+  echo "$out" | grep -q erpnext || { echo "FAIL (b): error does not name erpnext"; exit 1; }
+  apps=$(in_bench bench --site am-noapp.localhost list-apps)
+  echo "$apps"
+  if echo "$apps" | grep -q '^audit_management '; then echo "FAIL (b): audit_management got installed"; exit 1; fi
+  echo "PASS (b): install failed, names erpnext, audit_management not installed"
   ;;
 down)
   docker rm -f -v "$BENCH" "$RQ" "$RC" "$DB" >/dev/null 2>&1 || true
