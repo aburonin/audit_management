@@ -25,6 +25,12 @@ copy_app() {  # copies the working tree (without .git) and makes it a fresh one-
 
 case "${1:-}" in
 up)
+  avail_kb=$(df --output=avail -k /var/lib/docker | tail -n 1)
+  if [ "$avail_kb" -lt $((8 * 1024 * 1024)) ]; then
+    echo "refusing to start: /var/lib/docker has $((avail_kb / 1024 / 1024)) GB free, need at least 8 GB" >&2
+    df -h /var/lib/docker >&2
+    exit 1
+  fi
   IMAGE=new-corp-erpnext-ci:${2:?image tag, e.g. v16.54.0-r3}
   docker network create "$NET" >/dev/null
   docker run -d --name "$DB" --network "$NET" --network-alias mariadb -e MARIADB_ROOT_PASSWORD="$PW" \
