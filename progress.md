@@ -84,3 +84,18 @@ F4: no code (Director accepted Frappe's auto-install behaviour).
 ## Open questions
 - "Several open items": a follow-up links one CAPA, and a CAPA one finding, so the most it can see is two items (CAPA + finding). "Several" CAPAs/findings per follow-up would need a child table or reverse link field: a schema change, not done. Owner decision needed if wanted.
 - Not verified: browser path by hand; the `.js` client script is a stub (its doctype name `FollowUpAudit` is also wrong, left alone: not in the brief).
+
+## Audit follow-up fixes (audit of 55d8e90 / 1edb192)
+| Finding | Commit | Result |
+|---|---|---|
+| F5 draft CAPA counted as Resolved | 1181b95 | CAPA is submittable (`is_submittable: 1`). Rule: only a submitted CAPA (docstatus 1) can give Resolved; draft or cancelled, once closed, gives In Progress. Tests `test_closed_draft_capa_is_not_resolved`, `test_cancelled_capa_is_not_resolved`; the existing Resolved tests now submit the CAPA. Mutation (drop the docstatus check): exactly those 2 tests fail (`am-followup-fix-mut-docstatus.log`) |
+| F6 type hint | c4c8b55 | `get_status_from_linked_records(self) -> str` |
+| F3 one-open-item built with db.set_value | 1ea1941 | test now makes a second real CAPA on the finding (saved through CAPA validate/on_update) so the finding is "Under Review" by the real path; first CAPA closed and submitted |
+Not code, recorded only:
+- F1 (Medium, waiting on the owner): "several open items" cannot be expressed. `Follow-Up Audit` has one `capa` Link; more would need a child table or reverse link (schema change). Nothing added.
+- F2: `CAPA.is_overdue` is a stored field set only in CAPA.validate, so it goes stale (e.g. target date passes while nobody saves the CAPA). Our status logic trusts it. Not changed.
+- F4: red logs `am-followup-red.log` and `am-followup-red-final.log` print "commit under test: 2384e8e" but the script prints HEAD while `sync`/`up` copy the working tree; the test file they ran was the d119ed9 version (the "Audit Findings not found" red, 184 matches). So they cover d119ed9's test file, not 2384e8e. `am-followup-green.log` header says d119ed9 but ran with the fix in the tree (fix commit 55d8e90 was uncommitted then); `am-followup-full.log` and `mut1/mut2` say 55d8e90.
+- Test-order note: running the module after the full suite on the same site fails with a duplicate `Audit Plan` `audit_title-` (some other test leaves one behind); run the module on a fresh site or first.
+
+Re-run on r3 (`~/am-logs/am-followup-fix-*.log`, triage `.triage.txt`), commit under test 1ea1941 (clean tree):
+- module: 10 ran, OK. Full: 10 (follow-up) + 20 (rest) = 30 ran, 23 pass, 7 errors (same 7 upstream). Mutation run used an uncommitted edit (reverted) on a fresh site.
