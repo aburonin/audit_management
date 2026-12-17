@@ -22,10 +22,14 @@ test_basic_creation: Audit Report (audit_plan mandatory), Audit Report Engagemen
 Audit Report Finding (child tables: parent/parenttype missing).
 Cause: the auto-generated test stubs do not fill required fields. Not an install problem.
 
-## Finding: install without ERPNext succeeds silently
-On a site with only Frappe, `install-app audit_management` exits 0 and the app is listed as installed
-(`am-noerpnext-r3.log`). No dependency error. `required_apps` is commented out in hooks.py. Not fixed here
-(belongs to a later step).
+## Finding: install without ERPNext (fixed in follow-up)
+Before: `required_apps` commented out, so on a Frappe-only site `install-app audit_management` exited 0 (`am-noerpnext-r3.log`, red).
+Fix: `required_apps = ["erpnext"]` in hooks.py. Proof on r3 (logs `~/am-logs/am-requiredapps-*.log`):
+- Site with ERPNext, fresh `up`: install + migrate pass; tests still 20 ran / 13 pass / 7 error.
+- Frappe-only site on a bench that has erpnext: Frappe does NOT fail; it installs erpnext first, then the app (exit 0, `am-requiredapps-noerpnext-r3.log`).
+  So the dependency is enforced by installing it, not by failing.
+- Bench without erpnext (erpnext removed from sites/apps.txt): install exits 1, `Exception: App erpnext not in apps.txt`, app not installed (`am-requiredapps-erpnext-not-in-bench-r3.log`). The message names erpnext but is a raw traceback.
+pyproject `[tool.bench.frappe-dependencies]`: unchanged. It only supports frappe-style version pins for frappe; no evidence for an erpnext pin, and hooks.py `required_apps` is what Frappe's installer reads.
 
 ## Deviations
 - Added a `noerpnext` subcommand for the negative check (brief listed four subcommands).
