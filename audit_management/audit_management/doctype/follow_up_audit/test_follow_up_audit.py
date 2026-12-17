@@ -85,10 +85,13 @@ class TestFollowUpAuditStatus(IntegrationTestCase):
         self.assertEqual(self.follow_up_status(capa), "Resolved")
 
     def test_one_open_item_is_not_resolved(self):
+        # A second, open CAPA on the same finding keeps the finding "Under Review" through the real CAPA save path,
+        # so exactly one open item is left: the first CAPA is closed and submitted.
         capa = self.make_capa()
+        self.make_capa(description="Second action")
         self.close_capa(capa)
-        # CAPA closed, finding reopened by hand: exactly one open item is left.
-        frappe.db.set_value("Audit Finding", self.finding.name, "status", "Under Review")
+        capa.submit()
+        self.assertEqual(frappe.db.get_value("Audit Finding", self.finding.name, "status"), "Under Review")
         self.assertEqual(self.follow_up_status(capa), "In Progress")
 
     def test_closed_draft_capa_is_not_resolved(self):
