@@ -16,11 +16,25 @@ Note: the r3 tag says 16.54 but its Frappe is 16.55.2 (the tag follows ERPNext).
 No difference between r3 and r4 in test results.
 
 ## Failing tests (same 7 on both images, not fixed here)
-test_creation: Audit Risk (title mandatory), Audit Procedure Template Item (Procedure ID required),
-Audit Procedure Catalog (link to Audit Procedure TEST not found), Audit Control (control_title mandatory).
-test_basic_creation: Audit Report (audit_plan mandatory), Audit Report Engagement Reference and
-Audit Report Finding (child tables: parent/parenttype missing).
-Cause: the auto-generated test stubs do not fill required fields. Not an install problem.
+They are hand-written upstream tests (commit 7ccdd4e, "First Commit"), in nested packages
+`doctype/<dt>/test_<dt>/test_<dt>.py`, not auto-generated stubs. Each inserts a document with one field or none.
+Causes, from the tracebacks (`am-install-r3-test.log`) and the doctype JSON:
+| Test | Cause |
+|---|---|
+| Audit Risk `test_creation` | sets only `risk_id`; `title` is mandatory |
+| Audit Report `test_basic_creation` | required link `audit_plan` not set |
+| Audit Report Engagement Reference | child table (`istable=1`) inserted on its own; parent/parenttype missing |
+| Audit Procedure Template Item | `LinkValidationError: Could not find Audit Procedure: TEST001` (its `audit_procedure` links to a Catalog record that does not exist); also a child table |
+| Audit Procedure Catalog | `Procedure ID is required` (named after `procedure_id`; test sets only `procedure_title`) |
+| Audit Control | `control_title` is mandatory |
+| Audit Report Finding | child table inserted on its own |
+Three of the seven can never pass as written (child tables cannot be inserted alone). Not an install problem.
+
+## The 13 passes are mostly dummies (auditor F2)
+- 8 of the 13 are `test_dummy` with `assertTrue(True)`; only 5 exercise anything.
+- The source has 21 `def test_` methods but 20 run: `audit_report/test_audit_report.py::TestAuditReport.test_dummy`
+  never runs, because the package `audit_report/test_audit_report/` (with `__init__.py`) shadows the module of the same name.
+- So "13 passed" overstates how much of the app is tested. Not fixed in this step.
 
 ## Finding: install without ERPNext (fixed in follow-up)
 Before: `required_apps` commented out, so on a Frappe-only site `install-app audit_management` exited 0 (`am-noerpnext-r3.log`, red).
