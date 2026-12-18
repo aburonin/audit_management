@@ -244,7 +244,7 @@ class TestAuditRoles(IntegrationTestCase):
 		frappe.set_user(staff.name)
 		doc = frappe.get_doc("Audit Program", program.name)
 		doc.procedures[0].status = "Reviewed"
-		with self.assertRaises(frappe.ValidationError):
+		with self.assertRaisesRegex(frappe.ValidationError, "Only an Audit Reviewer or Engagement Manager can set"):
 			doc.save()
 		frappe.set_user("Administrator")
 		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].status, "Planned")
