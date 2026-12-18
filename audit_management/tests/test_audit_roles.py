@@ -55,18 +55,19 @@ def audit_doctypes_with_permissions():
 	return [name for name in names if rights_by_role(name)]
 
 
-def make_audit_program_with_one_procedure():
-	"""An Audit Program with one planned procedure row, built as Administrator."""
-	plan = frappe.get_doc({"doctype": "Audit Plan", "audit_title": "AM roles test plan"}).insert()
-	engagement = frappe.get_doc(
-		{"doctype": "Audit Engagement", "audit_plan": plan.name, "engagement_title": "AM roles test engagement"}
-	).insert()
+def make_audit_program_with_one_procedure(procedure_count=1, engagement_name=None):
+	"""An Audit Program with planned procedure rows (one by default), built as Administrator."""
+	if not engagement_name:
+		plan = frappe.get_doc({"doctype": "Audit Plan", "audit_title": "AM roles test plan"}).insert()
+		engagement_name = frappe.get_doc(
+			{"doctype": "Audit Engagement", "audit_plan": plan.name, "engagement_title": "AM roles test engagement"}
+		).insert().name
 	return frappe.get_doc(
 		{
 			"doctype": "Audit Program",
 			"title": "AM roles test program",
-			"audit_engagement": engagement.name,
-			"procedures": [{"status": "Planned"}],
+			"audit_engagement": engagement_name,
+			"procedures": [{"status": "Planned"} for _ in range(procedure_count)],
 		}
 	).insert()
 
@@ -249,15 +250,42 @@ class TestAuditRoles(IntegrationTestCase):
 		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].status, "Planned")
 
 	def test_audit_staff_can_save_a_program_whose_row_is_already_reviewed(self):
-		program = make_audit_program_with_one_procedure()
+		program = make_audit_program_with_one_procedure(procedure_count=2)
 		program.procedures[0].status = "Reviewed"
 		program.save()
 		staff = make_user_with_roles("Audit Staff")
 		frappe.set_user(staff.name)
 		doc = frappe.get_doc("Audit Program", program.name)
-		doc.procedures[0].remarks = "Staff note on a reviewed row"
+		doc.procedures[1].remarks = "Staff note on the other row"
 		doc.save()
-		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].status, "Reviewed")
+		rows = frappe.get_doc("Audit Program", program.name).procedures
+		self.assertEqual((rows[0].status, rows[1].remarks), ("Reviewed", "Staff note on the other row"))
+
+	def test_audit_staff_cannot_edit_or_unreview_a_reviewed_procedure_row(self):
+		program = make_audit_program_with_one_procedure()
+		program.procedures[0].update({"status": "Reviewed", "result": "Exception", "reviewed_by": "Administrator"})
+		program.save()
+		staff = make_user_with_roles("Audit Staff")
+		for change in ({"result": "Pass"}, {"remarks": "edited"}, {"test_steps": "edited"}, {"status": "Completed"}):
+			frappe.set_user(staff.name)
+			doc = frappe.get_doc("Audit Program", program.name)
+			doc.procedures[0].update(change)
+			with self.assertRaisesRegex(frappe.ValidationError, "Only an Audit Reviewer or Engagement Manager can change"):
+				doc.save()
+		frappe.set_user("Administrator")
+		row = frappe.get_doc("Audit Program", program.name).procedures[0]
+		self.assertEqual((row.status, row.result, row.reviewed_by), ("Reviewed", "Exception", "Administrator"))
+
+	def test_audit_reviewer_can_edit_a_reviewed_procedure_row(self):
+		program = make_audit_program_with_one_procedure()
+		program.procedures[0].status = "Reviewed"
+		program.save()
+		reviewer = make_user_with_roles("Audit Reviewer")
+		frappe.set_user(reviewer.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].remarks = "Reviewer correction"
+		doc.save()
+		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].remarks, "Reviewer correction")
 
 	def test_audit_staff_cannot_change_audit_program_header_fields(self):
 		# Header fields sit on permlevel 1; Frappe silently drops a level-1 change from a user without

@@ -1,5 +1,6 @@
 import frappe
 from frappe import _
+from frappe.utils import cstr
 from frappe.model.document import Document
 
 REVIEW_ROLES = {"Audit Reviewer", "Engagement Manager", "System Manager"}
@@ -7,22 +8,40 @@ REVIEW_ROLES = {"Audit Reviewer", "Engagement Manager", "System Manager"}
 
 class AuditProgram(Document):
     def validate(self):
-        self.validate_only_reviewers_set_rows_to_reviewed()
+        self.validate_row_sign_off()
 
-    def validate_only_reviewers_set_rows_to_reviewed(self):
-        """permlevel cannot allow Completed but refuse Reviewed on one field, so check the transition here."""
+    def validate_row_sign_off(self):
+        """Only reviewers sign off a procedure row, and a signed-off row is frozen for everyone else.
+
+        permlevel cannot allow Completed but refuse Reviewed on one field, so the transition is checked here.
+        Fail closed: a user without a review role (including Guest or an unknown user) is refused.
+        """
+        if REVIEW_ROLES.intersection(frappe.get_roles(frappe.session.user)):
+            return
         stored = self.get_doc_before_save()
-        stored_status = {row.name: row.status for row in (stored.procedures if stored else [])}
-        newly_reviewed = [
-            row for row in self.procedures if row.status == "Reviewed" and stored_status.get(row.name) != "Reviewed"
+        stored_rows = {row.name: row for row in (stored.procedures if stored else [])}
+        frozen_fields = [
+            df.fieldname
+            for df in frappe.get_meta("Audit Procedure").fields
+            if not df.permlevel and df.fieldtype not in frappe.model.no_value_fields
         ]
-        if newly_reviewed and not REVIEW_ROLES.intersection(frappe.get_roles(frappe.session.user)):
-            frappe.throw(
-                _("Only an Audit Reviewer or Engagement Manager can set a procedure to Reviewed (row {0}).").format(
-                    newly_reviewed[0].idx
-                ),
-                title=_("Not permitted"),
-            )
+        for row in self.procedures:
+            stored_row = stored_rows.get(row.name)
+            if row.status == "Reviewed" and (not stored_row or stored_row.status != "Reviewed"):
+                frappe.throw(
+                    _("Only an Audit Reviewer or Engagement Manager can set a procedure to Reviewed (row {0}).").format(
+                        row.idx
+                    ),
+                    title=_("Not permitted"),
+                )
+            if stored_row and stored_row.status == "Reviewed":
+                if any(cstr(row.get(field)) != cstr(stored_row.get(field)) for field in frozen_fields):
+                    frappe.throw(
+                        _("Only an Audit Reviewer or Engagement Manager can change a reviewed procedure (row {0}).").format(
+                            row.idx
+                        ),
+                        title=_("Not permitted"),
+                    )
 
     def on_update(self):
         if self.audit_engagement:
