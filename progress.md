@@ -128,3 +128,5 @@ Mutation proof: `Accounts User` added to the Audit Staff user in `test_audit_sta
 
 ## Not verified
 Browser/desk behaviour; r4 image; Custom DocPerm edits made by an owner on a live site (the test would flag audit-role rows outside the app).
+
+Note: a second full run on the SAME site gives 10 errors (Duplicate entry from upstream tests that commit data); a fresh `up` gives 33 pass / 7 errors. Final log `am-roles-final.log` is the fresh run.
