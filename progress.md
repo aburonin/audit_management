@@ -99,3 +99,32 @@ Not code, recorded only:
 
 Re-run on r3 (`~/am-logs/am-followup-fix-*.log`, triage `.triage.txt`), commit under test 1ea1941 (clean tree):
 - module: 10 ran, OK. Full: 10 (follow-up) + 20 (rest) = 30 ran, 23 pass, 7 errors (same 7 upstream). Mutation run used an uncommitted edit (reverted) on a fresh site.
+
+# progress: am-roles (STEPS 1.4)
+
+## Done
+- Roles `Audit Staff`, `Audit Reviewer`, `Engagement Manager`: created by `before_install` (`audit_management/install.py`) and by pre-model-sync patch `create_audit_roles` for existing sites. Created before DocType sync because DocType permission rows name them.
+- 15 non-child DocTypes got three extra permission rows; the System Manager row is untouched. Child tables still grant nobody (they follow the parent).
+- `licence-request.md` drafted. Not sent, no upstream issue.
+
+## Role matrix (all rows also have read, print, report, export, email, share)
+| DocType group | Audit Staff | Audit Reviewer | Engagement Manager |
+|---|---|---|---|
+| Audit Finding, Audit Risk, Audit Control, Audit Procedure Control, Audit Procedure Risk, Follow-Up Audit, CAPA | write, create | write, create, (CAPA) submit | write, create, delete, (CAPA) submit, cancel, amend |
+| Audit Plan, Audit Program, Audit Engagement, Auditable Entity, Audit Business Process, Audit Procedure Catalog, Audit Procedure Template | read only | read only | write, create, delete |
+| Audit Report | read only | write | write, create, delete |
+No audit role has delete except Engagement Manager. None holds any role from the powerful list; no non-audit DocType has a permission row for them.
+
+## Choices where the plan was silent
+- Procedure Catalog and Template are read-only for staff and reviewer (reference data).
+- Reviewer may write an Audit Report (to review it) but not create it.
+- Extra powerful roles tested beyond the named ones: Administrator, Script/Workspace/Website Manager, Auditor, Purchase/Sales/Stock/HR Manager.
+- Frappe has no role inheritance; the test checks the roles a user resolves to, and that no DocPerm / Custom DocPerm row of the audit roles lies outside the audit app.
+- Roles are not restricted on the workspace/report JSON; not needed for this step.
+
+## Tests (`audit_management/tests/test_audit_roles.py`, 10 tests)
+Full suite r3: 40 ran (the runner lists the integration set and the whole set), 33 pass, 7 errors = the same 7 upstream errors. Logs `~/am-logs/am-roles-*.log`.
+Mutation proof: `Accounts User` added to the Audit Staff user in `test_audit_staff_cannot_touch_accounts_documents` -> that test FAILS (`Lists differ: [('Sales Invoice','read'), ...] != []`, `am-roles-mutation.log`); reverted, green.
+
+## Not verified
+Browser/desk behaviour; r4 image; Custom DocPerm edits made by an owner on a live site (the test would flag audit-role rows outside the app).

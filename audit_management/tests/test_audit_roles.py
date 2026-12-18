@@ -1,0 +1,125 @@
+import frappe
+from frappe.tests import IntegrationTestCase
+
+AUDIT_ROLES = ("Audit Staff", "Audit Reviewer", "Engagement Manager")
+
+# Roles that must never be given to the audit roles (owner-approved powerful list, plus
+# the other accounting/administration roles a shortcut could reach for).
+POWERFUL_ROLES = (
+	"System Manager",
+	"Accounts Manager",
+	"Accounts User",
+	"Report Manager",
+	"Administrator",
+	"Script Manager",
+	"Workspace Manager",
+	"Website Manager",
+	"Auditor",
+	"Purchase Manager",
+	"Sales Manager",
+	"Stock Manager",
+	"HR Manager",
+)
+
+ACCOUNTS_DOCTYPES = ("Sales Invoice", "Journal Entry", "Account", "Payment Entry", "GL Entry")
+USER_EMAIL = "am-roles-test@example.com"
+
+
+def accounts_access_of(user):
+	"""Return every (doctype, permission type) pair on an Accounts document the user can reach."""
+	reached = []
+	for doctype in ACCOUNTS_DOCTYPES:
+		for ptype in ("read", "write", "create"):
+			if frappe.has_permission(doctype, ptype, user=user):
+				reached.append((doctype, ptype))
+	return reached
+
+
+def make_user_with_roles(*roles):
+	if frappe.db.exists("User", USER_EMAIL):
+		frappe.delete_doc("User", USER_EMAIL, force=True, ignore_permissions=True)
+	user = frappe.get_doc(
+		{
+			"doctype": "User",
+			"email": USER_EMAIL,
+			"first_name": "AM Roles Test",
+			"send_welcome_email": 0,
+			"roles": [{"role": role} for role in roles],
+		}
+	)
+	user.insert(ignore_permissions=True)
+	return user
+
+
+class TestAuditRoles(IntegrationTestCase):
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		if frappe.db.exists("User", USER_EMAIL):
+			frappe.delete_doc("User", USER_EMAIL, force=True, ignore_permissions=True)
+		frappe.db.rollback()
+
+	def test_three_audit_roles_exist_after_install(self):
+		for role in AUDIT_ROLES:
+			self.assertTrue(frappe.db.exists("Role", role), f"role {role} was not created by install")
+
+	def test_audit_roles_are_not_powerful_roles_and_do_not_overlap_them(self):
+		for role in AUDIT_ROLES:
+			self.assertNotIn(role, POWERFUL_ROLES)
+
+	def test_audit_roles_have_no_permission_row_on_a_non_audit_doctype(self):
+		# Role permissions live in DocPerm (shipped) and Custom DocPerm (site changes).
+		audit_doctypes = set(frappe.get_all("DocType", filters={"module": "Audit Management"}, pluck="name"))
+		for table in ("DocPerm", "Custom DocPerm"):
+			rows = frappe.get_all(table, filters={"role": ("in", AUDIT_ROLES)}, fields=["parent", "role"])
+			outside = [r for r in rows if r.parent not in audit_doctypes]
+			self.assertEqual(outside, [], f"audit role has {table} rows outside the audit app")
+
+	def test_audit_roles_own_no_powerful_role_by_any_link(self):
+		# Frappe has no role inheritance; the nearest things are role profiles and users that
+		# carry audit roles. A user holding only an audit role must resolve to no powerful role.
+		for role in AUDIT_ROLES:
+			user = make_user_with_roles(role)
+			held = set(frappe.get_roles(user.name))
+			self.assertEqual(held & set(POWERFUL_ROLES), set(), f"{role} user holds {held & set(POWERFUL_ROLES)}")
+
+	def test_audit_staff_cannot_touch_accounts_documents(self):
+		user = make_user_with_roles("Audit Staff")
+		self.assertEqual(accounts_access_of(user.name), [])
+		frappe.set_user(user.name)
+		for doctype in ACCOUNTS_DOCTYPES:
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_list(doctype, limit=1)
+			with self.assertRaises(frappe.PermissionError):
+				frappe.get_doc({"doctype": doctype}).insert()
+
+	def test_every_audit_role_is_kept_out_of_accounts_documents(self):
+		for role in AUDIT_ROLES:
+			user = make_user_with_roles(role)
+			self.assertEqual(accounts_access_of(user.name), [], f"{role} reaches Accounts documents")
+
+	def test_negative_check_goes_red_when_an_accounting_role_is_added(self):
+		# Mutation proof inside the suite: the check used above does see Accounts access.
+		user = make_user_with_roles("Audit Staff", "Accounts User")
+		self.assertTrue(accounts_access_of(user.name))
+
+	def test_audit_staff_can_work_on_findings_but_not_delete_and_manager_can(self):
+		staff = make_user_with_roles("Audit Staff")
+		self.assertTrue(frappe.has_permission("Audit Finding", "read", user=staff.name))
+		self.assertTrue(frappe.has_permission("Audit Finding", "write", user=staff.name))
+		self.assertTrue(frappe.has_permission("Audit Finding", "create", user=staff.name))
+		self.assertFalse(frappe.has_permission("Audit Finding", "delete", user=staff.name))
+		self.assertFalse(frappe.has_permission("Audit Plan", "create", user=staff.name))
+		manager = make_user_with_roles("Engagement Manager")
+		self.assertTrue(frappe.has_permission("Audit Plan", "create", user=manager.name))
+		self.assertTrue(frappe.has_permission("Audit Finding", "delete", user=manager.name))
+
+	def test_reviewer_can_submit_capa_staff_cannot(self):
+		staff = make_user_with_roles("Audit Staff")
+		self.assertFalse(frappe.has_permission("CAPA", "submit", user=staff.name))
+		reviewer = make_user_with_roles("Audit Reviewer")
+		self.assertTrue(frappe.has_permission("CAPA", "submit", user=reviewer.name))
+
+	def test_system_manager_still_holds_its_rights_on_audit_doctypes(self):
+		for doctype in ("Audit Plan", "Audit Finding", "CAPA"):
+			rows = frappe.get_all("DocPerm", filters={"parent": doctype, "role": "System Manager"}, pluck="name")
+			self.assertEqual(len(rows), 1, doctype)
