@@ -287,6 +287,24 @@ class TestAuditRoles(IntegrationTestCase):
 		doc.save()
 		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].remarks, "Reviewer correction")
 
+	def test_audit_staff_cannot_forge_sign_off_through_a_row_borrowed_from_another_program(self):
+		# Frappe skips the permlevel reset for a row that is not new but has no stored copy in this parent,
+		# so the payload of a crafted `savedocs` call is built here: program A plus the row name of program B.
+		program_a = make_audit_program_with_one_procedure()
+		program_b = make_audit_program_with_one_procedure(engagement_name=program_a.audit_engagement)
+		borrowed_name = program_b.procedures[0].name
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		payload = frappe.get_doc("Audit Program", program_a.name).as_dict()
+		payload["procedures"].append(
+			{"doctype": "Audit Procedure", "name": borrowed_name, "status": "Completed",
+			 "reviewed_by": "Administrator", "reviewed_on": "2026-01-02"}
+		)
+		with self.assertRaisesRegex(frappe.ValidationError, "not part of this program"):
+			frappe.get_doc(payload).save()
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.db.get_value("Audit Procedure", borrowed_name, ["parent", "reviewed_by"]), (program_b.name, None))
+
 	def test_audit_staff_cannot_change_audit_program_header_fields(self):
 		# Header fields sit on permlevel 1; Frappe silently drops a level-1 change from a user without
 		# level-1 write, so the check is the reloaded value.

@@ -27,6 +27,12 @@ class AuditProgram(Document):
         ]
         for row in self.procedures:
             stored_row = stored_rows.get(row.name)
+            if stored and not stored_row and not row.is_new():
+                # Frappe skips the permlevel reset for such a row, so reviewed_by/reviewed_on could be forged.
+                frappe.throw(
+                    _("Row {0} is not part of this program.").format(row.idx),
+                    title=_("Not permitted"),
+                )
             if row.status == "Reviewed" and (not stored_row or stored_row.status != "Reviewed"):
                 frappe.throw(
                     _("Only an Audit Reviewer or Engagement Manager can set a procedure to Reviewed (row {0}).").format(
