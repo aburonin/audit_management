@@ -96,9 +96,13 @@ class TestAuditRoles(IntegrationTestCase):
 		for role in AUDIT_ROLES:
 			self.assertTrue(frappe.db.exists("Role", role), f"role {role} was not created by install")
 
-	def test_audit_roles_are_not_powerful_roles_and_do_not_overlap_them(self):
+	def test_a_user_holding_an_audit_role_resolves_to_no_powerful_role(self):
+		# Frappe has no role inheritance; what counts is the roles a real user resolves to.
 		for role in AUDIT_ROLES:
-			self.assertNotIn(role, POWERFUL_ROLES)
+			user = make_user_with_roles(role)
+			resolved = set(frappe.get_roles(user.name))
+			self.assertIn(role, resolved)
+			self.assertEqual(resolved & set(POWERFUL_ROLES), set(), f"{role} user resolves to {resolved}")
 
 	def test_no_audit_role_can_share_any_audit_doctype(self):
 		doctypes = audit_doctypes_with_permissions()
@@ -136,14 +140,6 @@ class TestAuditRoles(IntegrationTestCase):
 			rows = frappe.get_all(table, filters={"role": ("in", AUDIT_ROLES)}, fields=["parent", "role"])
 			outside = [r for r in rows if r.parent not in audit_doctypes]
 			self.assertEqual(outside, [], f"audit role has {table} rows outside the audit app")
-
-	def test_audit_roles_own_no_powerful_role_by_any_link(self):
-		# Frappe has no role inheritance; the nearest things are role profiles and users that
-		# carry audit roles. A user holding only an audit role must resolve to no powerful role.
-		for role in AUDIT_ROLES:
-			user = make_user_with_roles(role)
-			held = set(frappe.get_roles(user.name))
-			self.assertEqual(held & set(POWERFUL_ROLES), set(), f"{role} user holds {held & set(POWERFUL_ROLES)}")
 
 	def test_audit_staff_cannot_touch_accounts_documents(self):
 		user = make_user_with_roles("Audit Staff")
