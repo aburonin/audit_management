@@ -1,6 +1,8 @@
 import frappe
 from frappe.tests import IntegrationTestCase
 
+from audit_management.install import ensure_audit_roles
+
 AUDIT_ROLES = ("Audit Staff", "Audit Reviewer", "Engagement Manager")
 
 # Roles that must never be given to the audit roles (owner-approved powerful list, plus
@@ -95,6 +97,18 @@ class TestAuditRoles(IntegrationTestCase):
 	def test_three_audit_roles_exist_after_install(self):
 		for role in AUDIT_ROLES:
 			self.assertTrue(frappe.db.exists("Role", role), f"role {role} was not created by install")
+
+	def test_install_hook_and_patch_create_the_roles(self):
+		# DocType sync also creates roles named in permission rows, so existence alone proves nothing
+		# about our hook. Check it is registered, and that it (and the patch) recreate a missing role.
+		self.assertIn("audit_management.install.ensure_audit_roles", frappe.get_hooks("before_install"))
+		with open(frappe.get_app_path("audit_management", "patches.txt")) as patches:
+			self.assertIn("audit_management.patches.create_audit_roles", patches.read())
+		frappe.db.delete("Role", {"name": ("in", AUDIT_ROLES)})
+		self.assertFalse(frappe.db.exists("Role", "Audit Staff"))
+		ensure_audit_roles()
+		for role in AUDIT_ROLES:
+			self.assertTrue(frappe.db.exists("Role", role), role)
 
 	def test_a_user_holding_an_audit_role_resolves_to_no_powerful_role(self):
 		# Frappe has no role inheritance; what counts is the roles a real user resolves to.
