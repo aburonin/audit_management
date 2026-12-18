@@ -147,6 +147,20 @@ class TestAuditRoles(IntegrationTestCase):
 			for role in ("Audit Staff", "Audit Reviewer"):
 				self.assertEqual(granted.get(role, set()) & {"export", "email"}, set(), f"{role} {doctype}")
 
+	def test_ensure_audit_roles_ignore_permissions_boundary(self):
+		# install.py inserts Roles with ignore_permissions=True. The boundary: it is not callable from
+		# the API, it creates only the three named roles, and an audit user cannot create a Role.
+		with self.assertRaises(frappe.PermissionError):
+			frappe.is_whitelisted(ensure_audit_roles)
+		roles_before = set(frappe.get_all("Role", pluck="name"))
+		frappe.db.delete("Role", {"name": ("in", AUDIT_ROLES)})
+		ensure_audit_roles()
+		self.assertEqual(set(frappe.get_all("Role", pluck="name")), roles_before)
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		with self.assertRaises(frappe.PermissionError):
+			frappe.get_doc({"doctype": "Role", "role_name": "AM Roles Escalation Test"}).insert()
+
 	def test_audit_roles_have_no_permission_row_on_a_non_audit_doctype(self):
 		# Role permissions live in DocPerm (shipped) and Custom DocPerm (site changes).
 		audit_doctypes = set(frappe.get_all("DocType", filters={"module": "Audit Management"}, pluck="name"))
