@@ -237,6 +237,28 @@ class TestAuditRoles(IntegrationTestCase):
 		self.assertFalse(frappe.has_permission("Audit Program", "create", user=reviewer.name))
 		self.assertFalse(frappe.has_permission("Audit Program", "delete", user=reviewer.name))
 
+	def test_audit_staff_cannot_set_a_procedure_row_to_reviewed(self):
+		program = make_audit_program_with_one_procedure()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].status = "Reviewed"
+		with self.assertRaises(frappe.ValidationError):
+			doc.save()
+		frappe.set_user("Administrator")
+		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].status, "Planned")
+
+	def test_audit_staff_can_save_a_program_whose_row_is_already_reviewed(self):
+		program = make_audit_program_with_one_procedure()
+		program.procedures[0].status = "Reviewed"
+		program.save()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].remarks = "Staff note on a reviewed row"
+		doc.save()
+		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].status, "Reviewed")
+
 	def test_audit_staff_cannot_change_audit_program_header_fields(self):
 		# Header fields sit on permlevel 1; Frappe silently drops a level-1 change from a user without
 		# level-1 write, so the check is the reloaded value.
