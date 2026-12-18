@@ -287,6 +287,37 @@ class TestAuditRoles(IntegrationTestCase):
 		doc.save()
 		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].remarks, "Reviewer correction")
 
+	def test_audit_staff_can_save_after_the_catalog_entry_behind_a_reviewed_row_is_edited(self):
+		# procedure_title/expected_outcome/test_steps are fetch_from fields: Frappe refetches them on every save
+		# of a draft, before validate, so the freeze must not count them as a Staff edit.
+		catalog = frappe.get_doc(
+			{"doctype": "Audit Procedure Catalog", "procedure_id": "AM-ROLES-CAT-1", "procedure_title": "Original title"}
+		).insert()
+		other_catalog = frappe.get_doc(
+			{"doctype": "Audit Procedure Catalog", "procedure_id": "AM-ROLES-CAT-2", "procedure_title": "Other title"}
+		).insert()
+		program = make_audit_program_with_one_procedure(procedure_count=2)
+		program.procedures[0].update({"procedure_id": catalog.name, "status": "Reviewed"})
+		program.save()
+		catalog.procedure_title = "Edited title"
+		catalog.save()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[1].remarks = "Staff note after the catalog edit"
+		doc.save()
+		doc = frappe.get_doc("Audit Program", program.name)
+		self.assertEqual(doc.procedures[1].remarks, "Staff note after the catalog edit")
+		# the reviewed row is still not alterable by Staff: not its own fields, not its catalog link
+		doc.procedures[0].procedure_title = "Forged title"
+		doc.save()
+		self.assertEqual(frappe.get_doc("Audit Program", program.name).procedures[0].procedure_title, "Edited title")
+		for change in ({"remarks": "edited"}, {"procedure_id": other_catalog.name}):
+			doc = frappe.get_doc("Audit Program", program.name)
+			doc.procedures[0].update(change)
+			with self.assertRaisesRegex(frappe.ValidationError, "Only an Audit Reviewer or Engagement Manager can change"):
+				doc.save()
+
 	def test_audit_staff_cannot_forge_sign_off_through_a_row_borrowed_from_another_program(self):
 		# Frappe skips the permlevel reset for a row that is not new but has no stored copy in this parent,
 		# so the payload of a crafted `savedocs` call is built here: program A plus the row name of program B.

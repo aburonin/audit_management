@@ -20,8 +20,8 @@ class AuditProgram(Document):
             return
         stored = self.get_doc_before_save()
         stored_rows = {row.name: row for row in (stored.procedures if stored else [])}
-        frozen_fields = [
-            df.fieldname
+        level_zero_fields = [
+            df
             for df in frappe.get_meta("Audit Procedure").fields
             if not df.permlevel and df.fieldtype not in frappe.model.no_value_fields
         ]
@@ -41,6 +41,12 @@ class AuditProgram(Document):
                     title=_("Not permitted"),
                 )
             if stored_row and stored_row.status == "Reviewed":
+                # With procedure_id set, Frappe refetches the fetch_from fields on every draft save before validate
+                # (a catalog edit would otherwise look like a Staff edit), so Staff cannot alter them anyway; the
+                # link itself stays frozen. Without a link nothing refetches them, so they are frozen like the rest.
+                frozen_fields = [
+                    df.fieldname for df in level_zero_fields if not (df.fetch_from and stored_row.procedure_id)
+                ]
                 if any(cstr(row.get(field)) != cstr(stored_row.get(field)) for field in frozen_fields):
                     frappe.throw(
                         _("Only an Audit Reviewer or Engagement Manager can change a reviewed procedure (row {0}).").format(
