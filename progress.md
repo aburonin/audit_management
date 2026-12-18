@@ -123,7 +123,8 @@ No audit role has delete except Engagement Manager. None holds any role from the
 - Frappe has no role inheritance; the test checks the roles a user resolves to, and that no DocPerm / Custom DocPerm row of the audit roles lies outside the audit app.
 - Roles are not restricted on the workspace/report JSON; not needed for this step.
 
-## Tests (`audit_management/tests/test_audit_roles.py`, 10 tests)
+## Tests (`audit_management/tests/test_audit_roles.py`, 10 tests) — SUPERSEDED, first round only
+*(Superseded: the module now has 25 tests; the final counts are in the "Final run" line at the end and in the PR body.)*
 Full suite r3: 40 ran (the runner lists the integration set and the whole set), 33 pass, 7 errors = the same 7 upstream errors. Logs `~/am-logs/am-roles-*.log`.
 Mutation proof: `Accounts User` added to the Audit Staff user in `test_audit_staff_cannot_touch_accounts_documents` -> that test FAILS (`Lists differ: [('Sales Invoice','read'), ...] != []`, `am-roles-mutation.log`); reverted, green.
 
@@ -139,7 +140,7 @@ Commit map: M1 `584f78d`, M2 `2f22b52`, L3 `1445949`, L1 `174bdae`, L2 `8951a8c`
   - Audit Program HEADER fields (title, audit_engagement, engagement_milestone, objective, prepared_by, prepared_on, status, remarks, audit_plan, auditable_entity, naming_series and the fetched title/business-process fields) are permlevel 1. Write at level 1: Engagement Manager and System Manager only. Staff and Reviewer read level 1.
   - Audit Procedure `reviewed_by` and `reviewed_on` are permlevel 2 (child fields take the parent's permission rows). Write at level 2: Audit Reviewer, Engagement Manager, System Manager. Staff read only. Level 2, not 1, so a Reviewer can sign off without getting header write.
   - Frappe does not raise on a forbidden level change: it silently resets the field to the stored value on save. The tests check the reloaded value.
-  - Staff/Reviewer CAN: open Audit Programs, edit procedure rows (result, performed_by/on, remarks, working paper, test steps), add and delete rows, set a row `status`. Reviewer additionally sets reviewed_by/reviewed_on. They CANNOT: create/delete a program, re-link it to another engagement, change the program status/title/objective/prepared_by, set reviewed_by/reviewed_on (Staff).
+  - *(Superseded by the Row sign-off guard, the freeze and F1 below; see "What each role can really do after the whole branch".)* Staff/Reviewer CAN: open Audit Programs, edit procedure rows (result, performed_by/on, remarks, working paper, test steps), add and delete rows, set a row `status`. Reviewer additionally sets reviewed_by/reviewed_on. They CANNOT: create/delete a program, re-link it to another engagement, change the program status/title/objective/prepared_by, set reviewed_by/reviewed_on (Staff).
   - **(Superseded by "Row sign-off guard" below.) OWNER QUESTION (permlevel cannot express it):** a row `status` is one field: permlevel can allow or forbid all of its values, not "Completed yes, Reviewed no". Staff can therefore still set a row to `status = Reviewed` (without reviewed_by/reviewed_on, which they cannot set). Moving `status` to level 2 would stop Staff marking rows Completed. Choosing between that and a controller check is the owner's call; I added neither. Also open: Staff and Reviewer can still add/delete procedure rows (the `procedures` table is one field; locking it would stop them recording results), and Audit Program on_update still triggers the engagement's `update_status_based_on_programs` (db_set) when program statuses change, which now only an Engagement Manager can do at header level, but a row-status edit by Staff does reach the same method.
   - Red: `test_audit_staff_cannot_change_audit_program_header_fields` (`'AEN-#-#' != 'AEN-#-#'`), `test_audit_staff_cannot_forge_the_reviewer_sign_off_fields` (`('Administrator', date) != (None, None)`), `am-roles-perm-red.log`. Mutation (all permlevels removed from both JSONs): the same two fail, `am-roles-perm-mutation.log`. Existing Staff-records-result and Reviewer-signs-off tests stay green.
 - **L1** replaced the two-constant test and its duplicate with one test over `frappe.get_roles` of a real user per audit role. Mutation (Report Manager added to that user) fails it.
@@ -173,3 +174,12 @@ Commit map: M1 `584f78d`, M2 `2f22b52`, L3 `1445949`, L1 `174bdae`, L2 `8951a8c`
   - Engagement Manager (and System Manager): as Reviewer, plus program header fields, create and delete programs.
   - Not done: record-level isolation (step 1.3).
 - Test counts for the final run are in the PR body (they cannot be in this file without another commit changing the tested tree).
+
+## Corrections and known gaps at sign-off (Director, 17 Dec)
+
+Added after the sign-off audit, which approved the step. Everything above stays as written; these lines win where they disagree.
+
+1. **The text a reviewer signed follows later catalog edits.** A Reviewed row's `procedure_title`, `expected_outcome` and `test_steps` are `fetch_from` fields. Only Engagement Manager and System Manager can edit the catalog, and Staff cannot choose the new value, but after such an edit **the next save of the program by anyone, Staff included, silently writes the new catalog text into the Reviewed row**. An empty catalog value is written as empty. `Audit Program` has no `track_changes`, so no Version record is kept. This is the price of fixing the lock-out (F1); it is not a privilege hole, but a reviewer's sign-off can come to describe text they never saw.
+   Candidate fix for a later step: `track_changes` on Audit Program, or copying the catalog text onto the row at sign-off.
+2. **Fragility to watch (L4):** the `fetch_from` exclusion is only safe because none of the three fields uses `fetch_if_empty` and no Staff save path sets `ignore_links`. Adding either would silently change the freeze.
+3. Earlier sections marked SUPERSEDED above were true when written and are kept for the record.
