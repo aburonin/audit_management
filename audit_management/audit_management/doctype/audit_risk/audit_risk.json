@@ -76,6 +76,25 @@
    "read": 1,
    "role": "System Manager",
    "write": 1
+  },
+  {
+   "role": "Audit Staff",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Audit Reviewer",
+   "read": 1,
+   "write": 1,
+   "create": 1
+  },
+  {
+   "role": "Engagement Manager",
+   "read": 1,
+   "write": 1,
+   "create": 1,
+   "delete": 1
   }
  ],
  "row_format": "Dynamic",

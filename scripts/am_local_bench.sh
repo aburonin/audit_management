@@ -15,6 +15,14 @@ PW=${AM_DB_PASSWORD:-am-root-pw}
 APP=$(cd "$(dirname "$0")/.." && pwd)
 in_bench() { docker exec -i -u bench -w /home/bench/frappe-bench "$BENCH" "$@"; }
 
+commit_under_test() {  # host HEAD, flagged when the working tree (which is what gets copied) differs from it
+  echo "$(git -C "$APP" rev-parse HEAD)$(git -C "$APP" status --short | grep -q . && echo ' (+ uncommitted working-tree changes)')"
+}
+
+stamp_commit() {  # record inside the bench what was copied in, so `test` reports what it really runs
+  commit_under_test | docker exec -i -u bench "$BENCH" sh -c 'cat > /home/bench/commit-under-test'
+}
+
 copy_app() {  # copies the working tree (without .git) and makes it a fresh one-commit git repo for bench get-app
   docker exec -u root "$BENCH" rm -rf /home/bench/src-audit_management
   docker cp "$APP/." "$BENCH:/home/bench/src-audit_management"
@@ -42,7 +50,8 @@ up)
   docker run -d --name "$BENCH" --network "$NET" --entrypoint sleep "$IMAGE" infinity >/dev/null
   until [ "$(docker inspect -f '{{.State.Health.Status}}' "$DB")" = healthy ]; do sleep 3; done
   echo "image: $IMAGE $(docker inspect -f '{{.Id}}' "$IMAGE")"
-  echo "commit under test: $(git -C "$APP" rev-parse HEAD)$(git -C "$APP" status --short | grep -q . && echo ' (+ uncommitted changes)')"
+  echo "commit under test: $(commit_under_test)"
+  stamp_commit
   copy_app
   in_bench sh -e <<EOS
 bench set-config -g redis_cache redis://redis-cache:6379
@@ -62,11 +71,12 @@ sync)
   docker exec -u root "$BENCH" sh -c 'rm -rf /home/bench/frappe-bench/apps/audit_management/audit_management'
   docker cp "$APP/audit_management" "$BENCH:/home/bench/frappe-bench/apps/audit_management/audit_management"
   docker exec -u root "$BENCH" chown -R bench:bench /home/bench/frappe-bench/apps/audit_management
+  stamp_commit
   in_bench bench --site $SITE migrate
   ;;
 test)
   shift
-  echo "commit under test: $(git -C "$APP" rev-parse HEAD)"
+  echo "commit under test (as last copied into the bench): $(in_bench cat /home/bench/commit-under-test)"
   in_bench bench --site $SITE run-tests --app audit_management "$@"
   ;;
 noerpnext)
