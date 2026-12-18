@@ -9,10 +9,7 @@ def ensure_audit_roles():
 	for role_name in AUDIT_ROLES:
 		if frappe.db.exists("Role", role_name):
 			continue
-		# ignore_permissions: this is the app's only use of it. It runs from before_install / a migrate patch,
-		# where no permission check can be satisfied yet, and it can only create the three named roles above.
-		# It is not whitelisted, so it is not reachable from the API; the test
-		# test_ensure_audit_roles_ignore_permissions_boundary proves that.
-		frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1}).insert(
-			ignore_permissions=True
-		)
+		# No ignore_permissions: before_install and migrate patches run as Administrator, which Frappe
+		# lets through every permission check, so the flag would add nothing. Not whitelisted, so not
+		# reachable from the API; test_ensure_audit_roles_creates_only_the_three_roles_as_administrator proves it.
+		frappe.get_doc({"doctype": "Role", "role_name": role_name, "desk_access": 1}).insert()

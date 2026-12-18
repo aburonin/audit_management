@@ -147,9 +147,9 @@ class TestAuditRoles(IntegrationTestCase):
 			for role in ("Audit Staff", "Audit Reviewer"):
 				self.assertEqual(granted.get(role, set()) & {"export", "email"}, set(), f"{role} {doctype}")
 
-	def test_ensure_audit_roles_ignore_permissions_boundary(self):
-		# install.py inserts Roles with ignore_permissions=True. The boundary: it is not callable from
-		# the API, it creates only the three named roles, and an audit user cannot create a Role.
+	def test_ensure_audit_roles_creates_only_the_three_roles_as_administrator(self):
+		# install.py inserts Roles without ignore_permissions (it runs as Administrator). The boundary: it is
+		# not callable from the API, it creates only the three named roles, and an audit user cannot create a Role.
 		with self.assertRaises(frappe.PermissionError):
 			frappe.is_whitelisted(ensure_audit_roles)
 		roles_before = set(frappe.get_all("Role", pluck="name"))
@@ -236,6 +236,45 @@ class TestAuditRoles(IntegrationTestCase):
 		self.assertEqual((row.status, row.reviewed_by), ("Reviewed", reviewer.name))
 		self.assertFalse(frappe.has_permission("Audit Program", "create", user=reviewer.name))
 		self.assertFalse(frappe.has_permission("Audit Program", "delete", user=reviewer.name))
+
+	def test_audit_staff_cannot_change_audit_program_header_fields(self):
+		# Header fields sit on permlevel 1; Frappe silently drops a level-1 change from a user without
+		# level-1 write, so the check is the reloaded value.
+		program = make_audit_program_with_one_procedure()
+		other_engagement = frappe.get_doc(
+			{"doctype": "Audit Engagement", "audit_plan": frappe.db.get_value("Audit Engagement", program.audit_engagement, "audit_plan"),
+			 "engagement_title": "AM roles other engagement"}
+		).insert()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.audit_engagement = other_engagement.name
+		doc.status = "Finalized"
+		doc.title = "Staff retitled"
+		doc.save()
+		saved = frappe.db.get_value("Audit Program", program.name, ["audit_engagement", "status", "title"], as_dict=True)
+		self.assertEqual(saved.audit_engagement, program.audit_engagement)
+		self.assertEqual(saved.status, program.status)
+		self.assertEqual(saved.title, program.title)
+
+	def test_audit_staff_cannot_forge_the_reviewer_sign_off_fields(self):
+		program = make_audit_program_with_one_procedure()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].update({"reviewed_by": "Administrator", "reviewed_on": "2026-01-02"})
+		doc.save()
+		row = frappe.get_doc("Audit Program", program.name).procedures[0]
+		self.assertEqual((row.reviewed_by, row.reviewed_on), (None, None))
+
+	def test_engagement_manager_can_change_audit_program_header_fields(self):
+		program = make_audit_program_with_one_procedure()
+		manager = make_user_with_roles("Engagement Manager")
+		frappe.set_user(manager.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.status = "Issued"
+		doc.save()
+		self.assertEqual(frappe.db.get_value("Audit Program", program.name, "status"), "Issued")
 
 	def test_system_manager_still_holds_its_rights_on_audit_doctypes(self):
 		for doctype in ("Audit Plan", "Audit Finding", "CAPA"):

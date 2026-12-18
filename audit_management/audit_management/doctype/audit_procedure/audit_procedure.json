@@ -64,12 +64,14 @@
    "fieldname": "reviewed_by",
    "fieldtype": "Link",
    "label": "Reviewed By",
-   "options": "User"
+   "options": "User",
+   "permlevel": 2
   },
   {
    "fieldname": "reviewed_on",
    "fieldtype": "Date",
-   "label": "Reviewed On"
+   "label": "Reviewed On",
+   "permlevel": 2
   },
   {
    "fieldname": "result",
