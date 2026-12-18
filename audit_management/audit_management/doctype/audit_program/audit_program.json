@@ -155,11 +155,13 @@
   },
   {
    "role": "Audit Staff",
-   "read": 1
+   "read": 1,
+   "write": 1
   },
   {
    "role": "Audit Reviewer",
-   "read": 1
+   "read": 1,
+   "write": 1
   },
   {
    "role": "Engagement Manager",

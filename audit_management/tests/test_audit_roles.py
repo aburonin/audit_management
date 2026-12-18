@@ -53,6 +53,22 @@ def audit_doctypes_with_permissions():
 	return [name for name in names if rights_by_role(name)]
 
 
+def make_audit_program_with_one_procedure():
+	"""An Audit Program with one planned procedure row, built as Administrator."""
+	plan = frappe.get_doc({"doctype": "Audit Plan", "audit_title": "AM roles test plan"}).insert()
+	engagement = frappe.get_doc(
+		{"doctype": "Audit Engagement", "audit_plan": plan.name, "engagement_title": "AM roles test engagement"}
+	).insert()
+	return frappe.get_doc(
+		{
+			"doctype": "Audit Program",
+			"title": "AM roles test program",
+			"audit_engagement": engagement.name,
+			"procedures": [{"status": "Planned"}],
+		}
+	).insert()
+
+
 def make_user_with_roles(*roles):
 	if frappe.db.exists("User", USER_EMAIL):
 		frappe.delete_doc("User", USER_EMAIL, force=True, ignore_permissions=True)
@@ -165,6 +181,37 @@ class TestAuditRoles(IntegrationTestCase):
 		self.assertFalse(frappe.has_permission("CAPA", "submit", user=staff.name))
 		reviewer = make_user_with_roles("Audit Reviewer")
 		self.assertTrue(frappe.has_permission("CAPA", "submit", user=reviewer.name))
+
+	def test_audit_staff_can_record_a_procedure_result_but_not_create_or_delete_programs(self):
+		program = make_audit_program_with_one_procedure()
+		staff = make_user_with_roles("Audit Staff")
+		frappe.set_user(staff.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].update(
+			{
+				"status": "Completed",
+				"performed_by": staff.name,
+				"result": "Pass",
+				"working_paper_reference": "WP-1",
+			}
+		)
+		doc.save()
+		row = frappe.get_doc("Audit Program", program.name).procedures[0]
+		self.assertEqual((row.result, row.performed_by, row.working_paper_reference), ("Pass", staff.name, "WP-1"))
+		self.assertFalse(frappe.has_permission("Audit Program", "create", user=staff.name))
+		self.assertFalse(frappe.has_permission("Audit Program", "delete", user=staff.name))
+
+	def test_audit_reviewer_can_mark_a_procedure_reviewed_but_not_create_or_delete_programs(self):
+		program = make_audit_program_with_one_procedure()
+		reviewer = make_user_with_roles("Audit Reviewer")
+		frappe.set_user(reviewer.name)
+		doc = frappe.get_doc("Audit Program", program.name)
+		doc.procedures[0].update({"status": "Reviewed", "reviewed_by": reviewer.name, "reviewed_on": "2026-01-02"})
+		doc.save()
+		row = frappe.get_doc("Audit Program", program.name).procedures[0]
+		self.assertEqual((row.status, row.reviewed_by), ("Reviewed", reviewer.name))
+		self.assertFalse(frappe.has_permission("Audit Program", "create", user=reviewer.name))
+		self.assertFalse(frappe.has_permission("Audit Program", "delete", user=reviewer.name))
 
 	def test_system_manager_still_holds_its_rights_on_audit_doctypes(self):
 		for doctype in ("Audit Plan", "Audit Finding", "CAPA"):
