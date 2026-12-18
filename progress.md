@@ -107,11 +107,12 @@ Re-run on r3 (`~/am-logs/am-followup-fix-*.log`, triage `.triage.txt`), commit u
 - 15 non-child DocTypes got three extra permission rows; the System Manager row is untouched. Child tables still grant nobody (they follow the parent).
 - `licence-request.md` drafted. Not sent, no upstream issue.
 
-## Role matrix (all rows also have read, print, report, export, email, share)
+## Role matrix (rights shown are the write-type rights; read on all; see "Audit fixes" for print/report/export/email/share)
 | DocType group | Audit Staff | Audit Reviewer | Engagement Manager |
 |---|---|---|---|
 | Audit Finding, Audit Risk, Audit Control, Audit Procedure Control, Audit Procedure Risk, Follow-Up Audit, CAPA | write, create | write, create, (CAPA) submit | write, create, delete, (CAPA) submit, cancel, amend |
-| Audit Plan, Audit Program, Audit Engagement, Auditable Entity, Audit Business Process, Audit Procedure Catalog, Audit Procedure Template | read only | read only | write, create, delete |
+| Audit Program | write (see M2) | write (see M2) | write, create, delete |
+| Audit Plan, Audit Engagement, Auditable Entity, Audit Business Process, Audit Procedure Catalog, Audit Procedure Template | read only | read only | write, create, delete |
 | Audit Report | read only | write | write, create, delete |
 No audit role has delete except Engagement Manager. None holds any role from the powerful list; no non-audit DocType has a permission row for them.
 
@@ -130,3 +131,13 @@ Mutation proof: `Accounts User` added to the Audit Staff user in `test_audit_sta
 Browser/desk behaviour; r4 image; Custom DocPerm edits made by an owner on a live site (the test would flag audit-role rows outside the app).
 
 Note: a second full run on the SAME site gives 10 errors (Duplicate entry from upstream tests that commit data); a fresh `up` gives 33 pass / 7 errors. Final log `am-roles-final.log` is the fresh run.
+
+## Audit fixes (second audit of 1.4)
+Commit map: M1 `584f78d`, M2 `2f22b52`, L3 `1445949`, L1 `174bdae`, L2 `8951a8c`, L4 `8a282a1`. Each carries its test; red proof logs `~/am-logs/am-roles-fix-*-red.log`, mutation logs `*-mutation.log`.
+- **M1** No audit role has `share` anywhere. No audit role holds a right System Manager lacks on the same DocType, with ONE justified exception: `report` on Audit Finding and CAPA (the ref DocTypes of the shipped script reports Open Audit Findings and CAPA Tracker; those reports have no role table, so running them needs `report` on the ref DocType). That is the allow-list `REPORT_RIGHT_EXCEPTIONS` in the test. Otherwise `print`/`report` kept only where System Manager has them (Procedure Control, Procedure Risk, Report, Auditable Entity); `export`/`email` only for Engagement Manager and only where System Manager has them; Staff and Reviewer have neither anywhere. Side effect: `print` was dropped on the 11 DocTypes where System Manager lacks it. If the owner wants print, give System Manager `print` too.
+- **M2** Audit Staff and Audit Reviewer got `write` on Audit Program (no create, no delete): procedure rows are a child table, so write on the parent is the only way to record results or sign off. Not narrower: Frappe has no per-child-table right; field-level `permlevel` would need the procedure fields moved to a separate section/permlevel, a schema change out of scope. Consequence to know: they can also edit the program's other fields (title, objective, status). Open question for the owner.
+- **L1** replaced the two-constant test and its duplicate with one test over `frappe.get_roles` of a real user per audit role. Mutation (Report Manager added to that user) fails it.
+- **L2** `test_install_hook_and_patch_create_the_roles`: hook registered (`frappe.get_hooks`), patch listed, and `ensure_audit_roles` recreates a deleted role. Mutation: `before_install` commented out in hooks.py fails it.
+- **L4** kept the flag (install/migrate context), added a comment, and `test_ensure_audit_roles_ignore_permissions_boundary`: function not whitelisted, creates only the three roles, an Audit Staff user cannot insert a Role. Mutation: `@frappe.whitelist(allow_guest=True)` on it fails the test. Step 1.3's grep audit should whitelist this one site.
+- **L3** bench script stamps the host HEAD (+ "uncommitted working-tree changes" when dirty) inside the bench at `up`/`sync`; `test` prints that stamp. Verified on a dirty tree (`am-roles-fix-L3-dirty.log`) and a clean one.
+- Final run on r3 (`new-corp-erpnext-ci:v16.54.0-r3`), FRESH site, commit under test `8a282a1` (clean tree): module 26 ran OK (16 roles + 10 follow-up), rest 20 ran, 7 errors (the same 7 upstream). Total 46 ran, 39 pass, 7 errors; before the fixes it was 40/33/7. Log `~/am-logs/am-roles-fix-full.log`. The red proofs and mutations ran on one long-lived site, not fresh.
