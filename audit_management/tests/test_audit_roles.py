@@ -21,6 +21,11 @@ POWERFUL_ROLES = (
 	"HR Manager",
 )
 
+# The only rights an audit role may hold that System Manager lacks on the same DocType: `report` on the
+# reference DocTypes of the two shipped script reports (Open Audit Findings, CAPA Tracker), because
+# running a report needs `report` on its reference DocType.
+REPORT_RIGHT_EXCEPTIONS = {("Audit Finding", "report"), ("CAPA", "report")}
+
 ACCOUNTS_DOCTYPES = ("Sales Invoice", "Journal Entry", "Account", "Payment Entry", "GL Entry")
 USER_EMAIL = "am-roles-test@example.com"
 
@@ -33,6 +38,19 @@ def accounts_access_of(user):
 			if frappe.has_permission(doctype, ptype, user=user):
 				reached.append((doctype, ptype))
 	return reached
+
+
+def rights_by_role(doctype):
+	"""Map role -> set of rights granted by the shipped DocPerm rows of the DocType."""
+	rights = {}
+	for row in frappe.get_all("DocPerm", filters={"parent": doctype}, fields=["*"]):
+		rights.setdefault(row.role, set()).update(r for r in frappe.permissions.rights if row.get(r))
+	return rights
+
+
+def audit_doctypes_with_permissions():
+	names = frappe.get_all("DocType", filters={"module": "Audit Management", "istable": 0}, pluck="name")
+	return [name for name in names if rights_by_role(name)]
 
 
 def make_user_with_roles(*roles):
@@ -65,6 +83,35 @@ class TestAuditRoles(IntegrationTestCase):
 	def test_audit_roles_are_not_powerful_roles_and_do_not_overlap_them(self):
 		for role in AUDIT_ROLES:
 			self.assertNotIn(role, POWERFUL_ROLES)
+
+	def test_no_audit_role_can_share_any_audit_doctype(self):
+		doctypes = audit_doctypes_with_permissions()
+		self.assertGreaterEqual(len(doctypes), 15)
+		for doctype in doctypes:
+			granted = rights_by_role(doctype)
+			for role in AUDIT_ROLES:
+				self.assertNotIn("share", granted.get(role, set()), f"{role} can share {doctype}")
+		for role in AUDIT_ROLES:
+			user = make_user_with_roles(role)
+			for doctype in doctypes:
+				self.assertFalse(frappe.has_permission(doctype, "share", user=user.name), f"{role} {doctype}")
+
+	def test_no_audit_role_holds_a_right_system_manager_lacks(self):
+		for doctype in audit_doctypes_with_permissions():
+			granted = rights_by_role(doctype)
+			system_manager = granted.get("System Manager", set())
+			for role in AUDIT_ROLES:
+				extra = {
+					right for right in granted.get(role, set()) - system_manager
+					if (doctype, right) not in REPORT_RIGHT_EXCEPTIONS
+				}
+				self.assertEqual(extra, set(), f"{role} holds rights on {doctype} that System Manager lacks")
+
+	def test_staff_and_reviewer_cannot_export_or_email_any_audit_doctype(self):
+		for doctype in audit_doctypes_with_permissions():
+			granted = rights_by_role(doctype)
+			for role in ("Audit Staff", "Audit Reviewer"):
+				self.assertEqual(granted.get(role, set()) & {"export", "email"}, set(), f"{role} {doctype}")
 
 	def test_audit_roles_have_no_permission_row_on_a_non_audit_doctype(self):
 		# Role permissions live in DocPerm (shipped) and Custom DocPerm (site changes).
